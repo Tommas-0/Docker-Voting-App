@@ -1,0 +1,83 @@
+version: '3.8'
+
+services:
+  poll:
+    build: ./poll
+    ports:
+      - "5000:80"
+    networks:
+      - poll-tier
+    environment:
+      # These will need to be defined based on the Redis service name and port in the back-tier network
+      # For now, using placeholders. Will refine with actual service names later.
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    networks:
+      - poll-tier
+      - back-tier
+    ports:
+      - "6379:6379" # Exposing for potential debugging/inspection if needed, though not strictly required by prompt
+    restart: unless-stopped
+
+  worker:
+    build: ./worker
+    networks:
+      - back-tier
+    environment:
+      # These will need to be defined based on the Redis and DB service names and ports in the back-tier network
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: votes
+    depends_on:
+      - redis
+      - db
+    restart: unless-stopped
+
+  db:
+    image: postgres:13-alpine # Using a specific version for stability
+    networks:
+      - back-tier
+      - result-tier
+    volumes:
+      - db-data:/var/lib/postgresql/data # Persistent data
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql # Initialize schema
+    environment:
+      POSTGRES_DB: votes
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+    restart: unless-stopped
+
+  result:
+    build: ./result
+    ports:
+      - "5001:80"
+    networks:
+      - result-tier
+    environment:
+      # These will need to be defined based on the DB service name and port in the result-tier network
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: votes
+    depends_on:
+      - db
+    restart: unless-stopped
+
+volumes:
+  db-data:
+
+networks:
+  poll-tier:
+  result-tier:
+  back-tier:
